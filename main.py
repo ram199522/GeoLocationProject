@@ -1,9 +1,9 @@
-# url_shortener_poc.py
+# main.py
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, HttpUrl
 from typing import Optional, Dict, List
-from datetime import datetime
+from datetime import datetime 
 import random
 import string
 import re
@@ -201,48 +201,35 @@ def combine_platform_detection(referer: Optional[str], user_agent: str) -> tuple
 # API Endpoints
 
 @app.post("/shorten", response_model=URLCreateResponse)
-async def create_short_url(request: URLCreateRequest):
-    """
-    Create a shortened URL
-    
-    Example:
-    {
-        "destination_url": "https://www.flipkart.com/product/xyz",
-        "custom_code": "flipkart-deal",
-        "campaign_name": "Summer Sale 2025"
-    }
-    """
-    # Generate or use custom short code
-    if request.custom_code:
-        short_code = request.custom_code
-        # Check if already exists
+async def create_short_url(data: URLCreateRequest, req: Request):
+    if data.custom_code:
+        short_code = data.custom_code
         if short_code in url_database:
             raise HTTPException(status_code=400, detail="Custom code already exists")
     else:
-        # Generate random code
         while True:
             short_code = generate_short_code()
             if short_code not in url_database:
                 break
-    
-    # Store in database
+
     url_database[short_code] = {
-        "destination_url": str(request.destination_url),
-        "campaign_name": request.campaign_name,
+        "destination_url": str(data.destination_url),
+        "campaign_name": data.campaign_name,
         "created_at": datetime.now().isoformat(),
         "click_count": 0
     }
-    
-    # Return response
-    short_url = f"http://localhost:8000/{short_code}"
-    
+
+    base_url = str(req.base_url).rstrip("/")
+    short_url = f"{base_url}/{short_code}"
+
     return URLCreateResponse(
         short_code=short_code,
         short_url=short_url,
-        destination_url=str(request.destination_url),
+        destination_url=str(data.destination_url),
         created_at=url_database[short_code]["created_at"],
-        campaign_name=request.campaign_name
+        campaign_name=data.campaign_name
     )
+
 
 @app.get("/{short_code}")
 async def redirect_to_destination(short_code: str, request: Request):
@@ -347,16 +334,17 @@ async def get_detailed_analytics(short_code: str):
     }
 
 @app.get("/urls/list")
-async def list_all_urls():
+async def list_all_urls(req: Request):
     """
     List all shortened URLs
     """
+    base_url = str(req.base_url).rstrip("/")
     urls = []
     for short_code, data in url_database.items():
         click_count = len([c for c in click_analytics if c["short_code"] == short_code])
         urls.append({
             "short_code": short_code,
-            "short_url": f"http://localhost:8000/{short_code}",
+            "short_url": f"{base_url}/{short_code}",
             "destination_url": data["destination_url"],
             "campaign_name": data.get("campaign_name"),
             "created_at": data["created_at"],
@@ -536,7 +524,7 @@ async def demo_page():
             }
 
             try {
-                const response = await fetch('/shorten', {
+                const response = await fetch(window.location.origin + '/shorten', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({
